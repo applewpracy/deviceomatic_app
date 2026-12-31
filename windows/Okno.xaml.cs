@@ -42,8 +42,9 @@ public sealed partial class Okno : Window
         Pole.KeyDown += (_, e) => Klawisz(e, true);
         Pole.KeyUp += (_, e) => Klawisz(e, false);
         Pole.PointerMoved += (_, e) => Mysz(e, 0);
-        Pole.PointerPressed += (_, e) => { Pole.Focus(FocusState.Programmatic); Pole.CapturePointer(e.Pointer); Mysz(e, 1); };
-        Pole.PointerReleased += (_, e) => { Mysz(e, 2); Pole.ReleasePointerCapture(e.Pointer); };
+        // Handled: bez tego okno po kliknięciu zabiera fokus z obrazu i klawisze nie docierają do komputera.
+        Pole.PointerPressed += (_, e) => { e.Handled = true; Pole.Focus(FocusState.Pointer); Pole.CapturePointer(e.Pointer); Mysz(e, 1); };
+        Pole.PointerReleased += (_, e) => { e.Handled = true; Mysz(e, 2); Pole.ReleasePointerCapture(e.Pointer); };
         Pole.PointerWheelChanged += (_, e) => Mysz(e, 3);
         Closed += (_, _) => { Rdzen.dom_rozlacz(Sesja); lacznik.Dispose(); };
         var zegar = DispatcherQueue.CreateTimer();
@@ -94,7 +95,7 @@ public sealed partial class Okno : Window
             "komputer" => $"{z["nazwa"]} ({z["system"]})",
             "komunikat" => $"{z["tytul"]}: {z["tekst"]}",
             "polaczenie" => $"Połączenie {z["droga"]}, szyfrowane: {z["szyfrowane"]}",
-            "gotowe" => $"{opis} {z["szer"]}×{z["wys"]}",
+            "gotowe" => $"Obraz {z["szer"]}×{z["wys"]}",
             _ => null,
         };
         if (t != null) DispatcherQueue.TryEnqueue(() => Powiedz(t));
