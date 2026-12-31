@@ -4,3 +4,5 @@
 - Rdzeń: most C do niezmienionego RustDeska 1.5.5; konfiguracja i hasła tylko w pamięci.
 - Łącznik: wbudowany Tailscale (`tsnet` 1.106.8) z lokalnym SOCKS5.
 - Surowe okna pulpitu na Maca (Swift, AppKit) i Windows (C#, WinUI 3); próbnik bez okna.
+- Mac: pierwsza udana budowa (Apple Silicon). Rdzeń i kodeki działają od macOS 14 (wcześniej wymagały systemu z komputera budującego); budowa przerywa się, gdy plik wymaga nowszego.
+- Mac: podpis przed nadaniem nazwy `.app`; menu z ⌘Q i wklejaniem w polach; ponowne „Połącz” po nieudanym starcie łącznika nie przerywa programu.

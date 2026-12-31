@@ -15,6 +15,7 @@ final class Aplikacja: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_: Notification) {
         // Adres serwera i klucz publiczny nie są w kodzie: ~/Library/Application Support/Deviceomatic/proba.json
         if let d = try? Data(contentsOf: katalog.appendingPathComponent("proba.json")) { konf = (try? JSONSerialization.jsonObject(with: d) as? [String: Any]) ?? [:] }
+        NSApp.mainMenu = menu()
         id.placeholderString = "ID komputera"; haslo.placeholderString = "Hasło"
         id.stringValue = konf["id"] as? String ?? ""
         przezTailscale.state = (konf["tailscale"] as? Bool ?? true) ? .on : .off
@@ -36,7 +37,20 @@ final class Aplikacja: NSObject, NSApplicationDelegate {
             guard let s = self, s.trwa else { return }
             s.stan.stringValue = "\(s.opis)  ·  \(s.ekran.wezKlatki()) kl./s"
         }
-        powiedz(konf.isEmpty ? "Brak pliku proba.json w \(katalog.path)" : "Rdzeń " + String(cString: dom_wersja()))
+        powiedz("Rdzeń " + String(cString: dom_wersja()) + (konf.isEmpty ? "  ·  brak pliku proba.json w \(katalog.path)" : ""))
+    }
+
+    /// Bez menu nie działają ⌘Q ani wklejanie w polach. Gdy obraz ma fokus, skróty przejmuje Ekran.
+    func menu() -> NSMenu {
+        let glowne = NSMenu()
+        for (nazwa, pozycje) in [("Device-o-matic", [("Zakończ", #selector(NSApplication.terminate(_:)), "q")]),
+                                 ("Edycja", [("Wytnij", #selector(NSText.cut(_:)), "x"), ("Kopiuj", #selector(NSText.copy(_:)), "c"),
+                                             ("Wklej", #selector(NSText.paste(_:)), "v"), ("Zaznacz wszystko", #selector(NSText.selectAll(_:)), "a")])] {
+            let m = NSMenu(title: nazwa)
+            pozycje.forEach { m.addItem(withTitle: $0.0, action: $0.1, keyEquivalent: $0.2) }
+            glowne.addItem(withTitle: nazwa, action: nil, keyEquivalent: "").submenu = m
+        }
+        return glowne
     }
 
     func powiedz(_ s: String) { DispatchQueue.main.async { self.opis = s; self.stan.stringValue = s } }

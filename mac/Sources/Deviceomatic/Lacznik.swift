@@ -2,10 +2,12 @@ import AppKit
 
 /// Uruchamia łącznik (wbudowany Tailscale) i zwraca adres lokalnego SOCKS5. Kończy się razem z aplikacją.
 final class Lacznik {
-    private let proces = Process()
-    private let wejscie = Pipe(), wyjscie = Pipe()
+    private var wejscie: Pipe?
 
     func start(katalog: URL, nazwa: String, klucz: String?, powiedz: @escaping (String) -> Void) async throws -> [String: Any] {
+        koniec()   // po nieudanej próbie; obiektu Process nie da się uruchomić drugi raz
+        let proces = Process(), wejscie = Pipe(), wyjscie = Pipe()
+        self.wejscie = wejscie
         proces.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/lacznik")
         proces.standardInput = wejscie
         proces.standardOutput = wyjscie
@@ -29,7 +31,7 @@ final class Lacznik {
         throw Blad("Łącznik zakończył się przed połączeniem.")
     }
 
-    func koniec() { try? wejscie.fileHandleForWriting.close() }
+    func koniec() { try? wejscie?.fileHandleForWriting.close(); wejscie = nil }
 }
 
 struct Blad: LocalizedError {
