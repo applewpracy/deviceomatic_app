@@ -39,8 +39,9 @@ public sealed partial class Okno : Window
         Id.Text = (string?)konf["id"] ?? "";
         Haslo.Password = (string?)konf["haslo"] ?? "";
         PrzezTailscale.IsChecked = (bool?)konf["tailscale"] ?? true;
-        Pole.KeyDown += (_, e) => Klawisz(e, true);
-        Pole.KeyUp += (_, e) => Klawisz(e, false);
+        // Preview: okno przejmuje Tab (zmiana pola) przed zwykłym KeyDown, a ma on trafić do sterowanego komputera.
+        Pole.PreviewKeyDown += (_, e) => Klawisz(e, true);
+        Pole.PreviewKeyUp += (_, e) => Klawisz(e, false);
         Pole.PointerMoved += (_, e) => Mysz(e, 0);
         // Handled: bez tego okno po kliknięciu zabiera fokus z obrazu i klawisze nie docierają do komputera.
         Pole.PointerPressed += (_, e) => { e.Handled = true; Pole.Focus(FocusState.Pointer); Pole.CapturePointer(e.Pointer); Mysz(e, 1); };
