@@ -1,0 +1,8 @@
+{
+  "opis": "Przypięte wersje silników i narzędzi budowy. Zmiana = nowa budowa i próby.",
+  "rustdesk": {"wersja": "1.5.5", "commit": "c8fcee54fa301850cbe22190e0c2dc38ba4f67bf", "licencja": "AGPL-3.0", "zrodlo": "https://github.com/rustdesk/rustdesk"},
+  "tailscale": {"wersja": "1.106.8", "licencja": "BSD-3-Clause", "zrodlo": "https://github.com/tailscale/tailscale"},
+  "vcpkg": {"commit": "9e593bb18ea69cc5095e012465dcd675a822ed0d", "licencja": "MIT", "zrodlo": "https://github.com/microsoft/vcpkg"},
+  "rust": "1.81.0",
+  "go": "1.27"
+}

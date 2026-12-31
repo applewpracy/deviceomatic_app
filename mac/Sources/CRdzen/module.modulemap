@@ -1,0 +1,5 @@
+module CRdzen {
+    header "../../../rdzen/dom.h"
+    link "librustdesk"
+    export *
+}

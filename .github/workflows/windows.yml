@@ -1,0 +1,77 @@
+name: Windows
+on:
+  push:
+    branches: [main]
+    paths: [rdzen/**, lacznik/**, windows/**, .github/workflows/windows.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  VCPKG_COMMIT: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+  TROJKA: x64-windows-static
+defaults:
+  run:
+    shell: bash
+jobs:
+  rdzen:
+    runs-on: windows-2022
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Gotowy rdzeń z pamięci
+        id: rdzen
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: wynik
+          key: rdzen-win-${{ hashFiles('rdzen/**', '.github/workflows/windows.yml') }}
+      - name: Źródła RustDeska
+        if: steps.rdzen.outputs.cache-hit != 'true'
+        run: TYLKO_ZRODLA=1 rdzen/zbuduj.sh /c/r
+      - name: Biblioteki kodeków z pamięci
+        if: steps.rdzen.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: C:/vb
+          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.TROJKA }}
+      - name: Biblioteki kodeków
+        if: steps.rdzen.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /c/vb /c/vk && cd /c/vk
+          git init -q && git fetch -q --depth 1 https://github.com/microsoft/vcpkg "$VCPKG_COMMIT" && git checkout -q FETCH_HEAD
+          ./bootstrap-vcpkg.sh -disableMetrics
+          export VCPKG_ROOT='C:\vk' VCPKG_BINARY_SOURCES='clear;files,C:\vb,readwrite'
+          ./vcpkg install --classic --triplet "$TROJKA" --host-triplet "$TROJKA" \
+            --overlay-ports='C:\r\zrodla\res\vcpkg' --overlay-triplets='C:\r\zrodla\res\vcpkg-triplets' \
+            aom libvpx libyuv libjpeg-turbo opus
+      - name: Rdzeń
+        if: steps.rdzen.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.81.0 --profile minimal && rustup default 1.81.0
+          export VCPKG_ROOT='C:\vk' LIBCLANG_PATH='C:\Program Files\LLVM\bin' CARGO_TARGET_DIR='C:\t'
+          rdzen/zbuduj.sh /c/r
+          mkdir -p wynik && cp /c/t/release/librustdesk.dll wynik/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: rdzen-windows, path: wynik, if-no-files-found: error, retention-days: 7}
+  aplikacja:
+    needs: rdzen
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: {go-version-file: lacznik/go.mod, cache-dependency-path: lacznik/go.sum}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: {dotnet-version: 10.0.x}
+      - name: Łącznik
+        run: cd lacznik && go vet . && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o ../wynik/lacznik.exe .
+      - name: Okno
+        run: dotnet publish windows/Deviceomatic.csproj -c Release -p:Platform=x64 -o wynik
+      - name: Rdzeń
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: gh run download "$GITHUB_RUN_ID" -n rdzen-windows -D wynik && ls -la wynik/{Deviceomatic.exe,lacznik.exe,librustdesk.dll}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: Deviceomatic-windows, path: wynik, if-no-files-found: error, retention-days: 14}
