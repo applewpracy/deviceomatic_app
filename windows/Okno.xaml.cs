@@ -6,8 +6,6 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.System;
-using Windows.UI.Core;
 
 namespace Deviceomatic;
 
@@ -17,6 +15,7 @@ public sealed partial class Okno : Window
     internal static readonly string Katalog = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Deviceomatic");
     readonly JsonObject konf;
     readonly Lacznik lacznik = new();
+    readonly Klawiatura klawiatura;
     JsonObject? siec;
     // Trzymane w polach: rdzeń woła je z własnego wątku, więc nie mogą zniknąć przy odśmiecaniu pamięci.
     readonly Rdzen.Zdarzenie naZdarzenie;
@@ -39,15 +38,21 @@ public sealed partial class Okno : Window
         Id.Text = (string?)konf["id"] ?? "";
         Haslo.Password = (string?)konf["haslo"] ?? "";
         PrzezTailscale.IsChecked = (bool?)konf["tailscale"] ?? true;
-        // Preview: okno przejmuje Tab (zmiana pola) przed zwykłym KeyDown, a ma on trafić do sterowanego komputera.
-        Pole.PreviewKeyDown += (_, e) => Klawisz(e, true);
-        Pole.PreviewKeyUp += (_, e) => Klawisz(e, false);
+        klawiatura = new Klawiatura(WinRT.Interop.WindowNative.GetWindowHandle(this), () => trwa,
+            (kod, dol, caps) => Rdzen.dom_klawisz(Sesja, kod, dol, caps));
+        Pole.GotFocus += (_, _) => WlaczKlawiature();
+        Pole.LostFocus += (_, _) => klawiatura.Wylacz();
+        Activated += (_, e) =>
+        {
+            if (e.WindowActivationState == WindowActivationState.Deactivated) klawiatura.Wylacz();
+            else if (Pole.FocusState != FocusState.Unfocused) WlaczKlawiature();
+        };
         Pole.PointerMoved += (_, e) => Mysz(e, 0);
         // Handled: bez tego okno po kliknięciu zabiera fokus z obrazu i klawisze nie docierają do komputera.
         Pole.PointerPressed += (_, e) => { e.Handled = true; Pole.Focus(FocusState.Pointer); Pole.CapturePointer(e.Pointer); Mysz(e, 1); };
         Pole.PointerReleased += (_, e) => { e.Handled = true; Mysz(e, 2); Pole.ReleasePointerCapture(e.Pointer); };
         Pole.PointerWheelChanged += (_, e) => Mysz(e, 3);
-        Closed += (_, _) => { Rdzen.dom_rozlacz(Sesja); lacznik.Dispose(); };
+        Closed += (_, _) => { klawiatura.Dispose(); Rdzen.dom_rozlacz(Sesja); lacznik.Dispose(); };
         var zegar = DispatcherQueue.CreateTimer();
         zegar.Interval = TimeSpan.FromSeconds(1);
         zegar.Tick += (_, _) => { if (trwa) Stan.Text = $"{opis}  ·  {Interlocked.Exchange(ref klatki, 0)} kl./s"; };
@@ -129,21 +134,16 @@ public sealed partial class Okno : Window
         bitmapa.Invalidate();
     }
 
-    static bool Wcisniety(VirtualKey k) => InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(CoreVirtualKeyStates.Down);
-
-    void Klawisz(KeyRoutedEventArgs e, bool dol)
+    void WlaczKlawiature()
     {
-        if (!trwa) return;
-        var kod = e.KeyStatus.ScanCode | (e.KeyStatus.IsExtendedKey ? 0xE000u : 0u);
-        var caps = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.CapitalLock).HasFlag(CoreVirtualKeyStates.Locked);
-        e.Handled = Rdzen.dom_klawisz(Sesja, kod, dol, caps);
+        if (!klawiatura.Wlacz()) Powiedz("Windows nie pozwolił przechwycić klawiatury.");
     }
 
     void Mysz(PointerRoutedEventArgs e, int rodzaj)
     {
         if (!trwa || bitmapa == null || Obraz.ActualWidth == 0) return;
         var p = e.GetCurrentPoint(Obraz);
-        byte mod = (byte)((Wcisniety(VirtualKey.Menu) ? 1 : 0) | (Wcisniety(VirtualKey.Control) ? 2 : 0) | (Wcisniety(VirtualKey.Shift) ? 4 : 0));
+        byte mod = (byte)((klawiatura.Alt ? 1 : 0) | (klawiatura.Ctrl ? 2 : 0) | (klawiatura.Shift ? 4 : 0));
         if (rodzaj == 3)
         {
             Rdzen.dom_mysz(Sesja, 3, 0, Math.Sign(p.Properties.MouseWheelDelta), mod);
