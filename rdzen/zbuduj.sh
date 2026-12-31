@@ -4,7 +4,7 @@
 set -euo pipefail
 tu="$(cd "$(dirname "$0")" && pwd)"
 rob="${1:?podaj katalog roboczy}"; cechy="${2:-}"
-read -r repo tag sha < "$tu/zrodla.lock"
+read -r repo tag sha < <(tr -d "\r" < "$tu/zrodla.lock")    # Git na Windowsie potrafi dodać CR
 mkdir -p "$rob"; zr="$rob/zrodla"
 if [ "$(git -C "$zr" rev-parse HEAD 2>/dev/null || true)" != "$sha" ]; then
   rm -rf "$zr"
