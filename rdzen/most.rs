@@ -4,9 +4,10 @@ use std::{
     ffi::{c_char, CStr, CString},
     panic::{catch_unwind, AssertUnwindSafe},
     sync::{
-        atomic::{AtomicBool, AtomicI32, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering},
         Arc, LazyLock, Mutex, RwLock,
     },
+    time::{Duration, Instant},
 };
 
 use base::{fs::*, message_proto::*};
@@ -33,8 +34,38 @@ struct Most {
     zdarzenie: Option<Zdarzenie>,
     obraz: Option<Obraz>,
     gotowe: Arc<AtomicBool>,
+    koniec: Arc<AtomicBool>, // użytkownik się rozłączył
+    wznow: Arc<AtomicU8>,    // czym skończyła się runda: NIE, JAK_RUSTDESK albo PO_OBRAZIE
     poczatek: Arc<Mutex<(i32, i32)>>,
     ekran: Arc<AtomicI32>,
+}
+
+const NIE: u8 = 0;
+const JAK_RUSTDESK: u8 = 1; // RustDesk sam uznaje ten błąd za chwilowy
+const PO_OBRAZIE: u8 = 2; // np. „serwer nie odpowiada”: chwilowe tylko wtedy, gdy przed chwilą działało
+
+fn czy_wznowic(rodzaj: &str, tytul: &str, tekst: &str, rustdesk: bool) -> u8 {
+    if rustdesk {
+        return JAK_RUSTDESK;
+    }
+    let t = tekst.to_lowercase();
+    let ostateczne = ["manually", "not allowed", "restricted", "mismatch", "incoming only", "not exist"];
+    if rodzaj == "error" && tytul == "Connection Error" && !ostateczne.iter().any(|x| t.contains(x)) {
+        PO_OBRAZIE
+    } else {
+        NIE
+    }
+}
+
+/// Za ile sekund ponowić; None = poddajemy się. Bez obrazu trzy próby, po zerwaniu do trzech minut.
+fn za_ile(powod: u8, byl_obraz: bool, proba: u32, od_zerwania: Duration) -> Option<u64> {
+    let wolno = match powod {
+        NIE => false,
+        PO_OBRAZIE if !byl_obraz => false,
+        _ if byl_obraz => od_zerwania < Duration::from_secs(180),
+        _ => proba <= 3,
+    };
+    wolno.then(|| [1, 2, 4, 8].get(proba as usize - 1).copied().unwrap_or(10))
 }
 
 impl Most {
@@ -50,6 +81,9 @@ impl InvokeUiSession for Most {
         self.zglos(json!({"co": "polaczenie", "szyfrowane": secured, "bezposrednie": direct, "droga": stream}));
     }
     fn msgbox(&self, kind: &str, title: &str, text: &str, _: &str, retry: bool) {
+        if kind == "error" {
+            self.wznow.store(czy_wznowic(kind, title, text, retry), Ordering::Release);
+        }
         self.zglos(json!({"co": "komunikat", "rodzaj": kind, "tytul": title, "tekst": text, "ponowi": retry}));
     }
     fn on_rgba(&self, ekran: usize, image: &mut scrap::ImageRgb) {
@@ -217,11 +251,34 @@ pub unsafe extern "C" fn dom_polacz(
             }
             lc.get_config().enable_file_copy_paste.v = false;
         }
-        let runda = session.connection_round_state.lock().unwrap().new_round();
         SESJE.lock().unwrap().insert(sesja, Some(Arc::new(session.clone())));
-        let gotowe = session.ui_handler.gotowe.clone();
-        io_loop(session, runda);
-        if gotowe.load(Ordering::Acquire) {
+        let most = session.ui_handler.clone();
+        let (mut byl_obraz, mut proba, mut zerwanie) = (false, 0, Instant::now());
+        loop {
+            most.wznow.store(NIE, Ordering::Release);
+            session.lc.write().unwrap().peer_info = None;
+            let runda = session.connection_round_state.lock().unwrap().new_round();
+            io_loop(session.clone(), runda);
+            // Od tej chwili klawisze i mysz są wstrzymane aż do nowego obrazu.
+            if most.gotowe.swap(false, Ordering::AcqRel) {
+                (byl_obraz, proba, zerwanie) = (true, 0, Instant::now());
+            }
+            proba += 1;
+            let powod = most.wznow.load(Ordering::Acquire);
+            let Some(za) = za_ile(powod, byl_obraz, proba, zerwanie.elapsed()) else { break };
+            if most.koniec.load(Ordering::Acquire) {
+                break;
+            }
+            most.zglos(json!({"co": "ponawiam", "proba": proba, "za_s": za}));
+            let do_kiedy = Instant::now() + Duration::from_secs(za);
+            while Instant::now() < do_kiedy && !most.koniec.load(Ordering::Acquire) {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            if most.koniec.load(Ordering::Acquire) {
+                break;
+            }
+        }
+        if byl_obraz {
             0
         } else {
             4
@@ -248,9 +305,19 @@ fn z_sesja(id: u64, wymagaj_obrazu: bool, f: impl FnOnce(&Session<Most>) -> bool
 
 #[no_mangle]
 pub extern "C" fn dom_rozlacz(id: u64) {
-    z_sesja(id, false, |s| {
-        s.close();
-        true
+    let Some(s) = SESJE.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned().flatten() else { return };
+    s.koniec.store(true, Ordering::Release);
+    s.close();
+    // Zamknięcie wysłane dokładnie na początku ponownej próby trafiłoby w próżnię — powtarzamy aż do końca sesji.
+    std::thread::spawn(move || {
+        for _ in 0..120 {
+            std::thread::sleep(Duration::from_millis(250));
+            match SESJE.lock().unwrap_or_else(|e| e.into_inner()).get(&id) {
+                Some(Some(t)) if Arc::ptr_eq(t, &s) => {}
+                _ => return,
+            }
+            s.close();
+        }
     });
 }
 
@@ -345,4 +412,24 @@ pub extern "C" fn dom_ctrl_alt_del(id: u64) -> bool {
 #[no_mangle]
 pub extern "C" fn dom_wersja() -> *const c_char {
     concat!("0.0.1 (RustDesk ", env!("CARGO_PKG_VERSION"), ")\0").as_ptr() as _
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn wznawianie() {
+        let (blad, tytul, chwila) = ("error", "Connection Error", Duration::from_secs(5));
+        assert_eq!(czy_wznowic(blad, tytul, "Timeout", true), JAK_RUSTDESK);
+        assert_eq!(czy_wznowic(blad, tytul, "Failed to connect to rendezvous server", false), PO_OBRAZIE);
+        assert_eq!(czy_wznowic(blad, tytul, "Closed manually by the peer", false), NIE);
+        assert_eq!(czy_wznowic("re-input-password", "Wrong Password", "", false), NIE);
+        assert_eq!(za_ile(PO_OBRAZIE, false, 1, chwila), None);
+        assert_eq!(za_ile(JAK_RUSTDESK, false, 3, chwila), Some(4));
+        assert_eq!(za_ile(JAK_RUSTDESK, false, 4, chwila), None);
+        assert_eq!(za_ile(PO_OBRAZIE, true, 9, chwila), Some(10));
+        assert_eq!(za_ile(PO_OBRAZIE, true, 9, Duration::from_secs(200)), None);
+        assert_eq!(za_ile(NIE, true, 1, chwila), None);
+    }
 }

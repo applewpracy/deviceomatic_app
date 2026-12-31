@@ -12,6 +12,7 @@ typedef void (*dom_obraz)(uint64_t sesja, const uint8_t *bajty, size_t szer, siz
 // {"serwer","relay","klucz","socks","socks_login","socks_haslo"} — tylko w pamięci, nic nie trafia na dysk.
 bool dom_konfiguruj(const char *json);
 // {"id","haslo","relay":true,"schowek":false}. Blokuje do końca sesji: 0 = był obraz, 1 = złe dane, 3 = błąd rdzenia, 4 = bez obrazu.
+// Zerwane połączenie wznawia się samo (do 3 minut): zdarzenie {"co":"ponawiam","proba","za_s"}, a po powrocie znowu "gotowe".
 int32_t dom_polacz(uint64_t sesja, const char *json, dom_zdarzenie zdarzenie, dom_obraz obraz);
 void dom_rozlacz(uint64_t sesja);
 bool dom_odswiez(uint64_t sesja);

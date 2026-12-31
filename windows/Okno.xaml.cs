@@ -117,6 +117,7 @@ public sealed partial class Okno : Window
             "komputer" => $"{z["nazwa"]} ({z["system"]})",
             "komunikat" => $"{z["tytul"]}: {z["tekst"]}",
             "polaczenie" => $"Połączenie {z["droga"]}, szyfrowane: {z["szyfrowane"]}",
+            "ponawiam" => $"Połączenie przerwane, łączę ponownie (próba {z["proba"]})…",
             "gotowe" => $"Obraz {z["szer"]}×{z["wys"]}",
             _ => null,
         };
