@@ -28,7 +28,7 @@ type konfiguracja struct {
 	Katalog  string   `json:"katalog"` // stan węzła (klucze) — katalog danych aplikacji
 	Nazwa    string   `json:"nazwa"`
 	Klucz    string   `json:"klucz"` // opcjonalny, jednorazowy; bez niego logowanie w przeglądarce
-	Tagi     []string `json:"tagi"`
+	Tagi     []string `json:"tagi"`  // wymagane: bez znacznika węzeł miałby pełny dostęp konta, które się zalogowało
 	Dziennik bool     `json:"dziennik"`
 }
 
@@ -75,6 +75,14 @@ func socks(s *tsnet.Server, lc *local.Client) (adres, haslo string, err error) {
 	return ln.Addr().String(), haslo, nil
 }
 
+// maZnaczniki: węzeł ma dokładnie te znaczniki, o które prosił program (nie więcej i nie mniej).
+func maZnaczniki(ma, chce []string) bool {
+	ma, chce = slices.Clone(ma), slices.Clone(chce)
+	slices.Sort(ma)
+	slices.Sort(chce)
+	return slices.Equal(ma, chce)
+}
+
 func main() {
 	we := bufio.NewReader(os.Stdin)
 	linia, err := we.ReadBytes('\n')
@@ -87,6 +95,9 @@ func main() {
 	}
 	if k.Katalog == "" || k.Nazwa == "" {
 		blad("wejscie", fmt.Errorf("brak pola katalog albo nazwa"))
+	}
+	if len(k.Tagi) == 0 {
+		blad("wejscie", fmt.Errorf("brak pola tagi"))
 	}
 	if err := os.MkdirAll(k.Katalog, 0o700); err != nil {
 		blad("katalog", err)
@@ -124,6 +135,10 @@ func main() {
 				powiedz(map[string]any{"co": "logowanie", "adres": adres})
 			}
 			if stan == "Running" && !zgloszony {
+				if st.Self == nil || st.Self.Tags == nil || !maZnaczniki(st.Self.Tags.AsSlice(), k.Tagi) {
+					s.Close()
+					blad("znacznik", fmt.Errorf("węzeł nie ma wymaganego znacznika %v", k.Tagi))
+				}
 				gdzie, haslo, err := socks(s, lc)
 				if err != nil {
 					blad("socks", err)

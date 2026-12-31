@@ -12,7 +12,7 @@ sealed class Lacznik : IDisposable
     {
         p = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "lacznik.exe"))
         { RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true })!;
-        await p.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { katalog, nazwa, klucz = klucz ?? "" }));
+        await p.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { katalog, nazwa, klucz = klucz ?? "", tagi = new[] { "tag:deviceomatic-app" } }));
         await p.StandardInput.FlushAsync();
         while (await p.StandardOutput.ReadLineAsync() is { } linia)
         {

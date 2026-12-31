@@ -12,7 +12,7 @@ final class Lacznik {
         proces.standardInput = wejscie
         proces.standardOutput = wyjscie
         try proces.run()
-        var dane = try JSONSerialization.data(withJSONObject: ["katalog": katalog.path, "nazwa": nazwa, "klucz": klucz ?? ""])
+        var dane = try JSONSerialization.data(withJSONObject: ["katalog": katalog.path, "nazwa": nazwa, "klucz": klucz ?? "", "tagi": ["tag:deviceomatic-app"]])
         dane.append(0x0A)
         try wejscie.fileHandleForWriting.write(contentsOf: dane)
         for try await linia in wyjscie.fileHandleForReading.bytes.lines {
