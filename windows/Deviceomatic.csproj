@@ -10,6 +10,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
+    <!-- Bez tego "dotnet publish" pomija Deviceomatic.pri (opis okien) i program kończy się przy starcie. -->
+    <EnableMsixTooling>true</EnableMsixTooling>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <SelfContained>true</SelfContained>
     <Nullable>enable</Nullable>
@@ -20,4 +22,7 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2"/>
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231"/>
   </ItemGroup>
+  <Target Name="KontrolaPaczki" AfterTargets="Publish">
+    <Error Condition="!Exists('$(PublishDir)Deviceomatic.pri')" Text="W paczce brakuje Deviceomatic.pri — okno się nie otworzy."/>
+  </Target>
 </Project>

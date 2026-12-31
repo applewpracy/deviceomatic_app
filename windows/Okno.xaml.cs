@@ -14,7 +14,7 @@ namespace Deviceomatic;
 public sealed partial class Okno : Window
 {
     const ulong Sesja = 1;
-    static readonly string Katalog = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Deviceomatic");
+    internal static readonly string Katalog = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Deviceomatic");
     readonly JsonObject konf;
     readonly Lacznik lacznik = new();
     JsonObject? siec;
