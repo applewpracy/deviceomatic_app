@@ -6,7 +6,7 @@ final class Aplikacja: NSObject, NSApplicationDelegate {
     let katalog = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Deviceomatic")
     var konf: [String: Any] = [:]
     let sesja = Sesja(nr: 1), ekran = Ekran(nr: 1), lacznik = Lacznik()
-    var siec: [String: Any]?, trwa = false, opis = ""
+    var siec: [String: Any]?, trwa = false, opis = "", start = Date(), klatki = 0, sekundy = 0
     let id = NSTextField(), haslo = NSSecureTextField(), stan = NSTextField(labelWithString: "")
     let przezTailscale = NSButton(checkboxWithTitle: "wbudowany Tailscale", target: nil, action: nil)
     let przycisk = NSButton(title: "Połącz", target: nil, action: nil)
@@ -24,8 +24,11 @@ final class Aplikacja: NSObject, NSApplicationDelegate {
         pasek.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
         id.widthAnchor.constraint(equalToConstant: 130).isActive = true
         haslo.widthAnchor.constraint(equalToConstant: 180).isActive = true
-        let calosc = NSStackView(views: [pasek, ekran, stan])
+        let dol = NSStackView(views: [stan])
+        dol.edgeInsets = NSEdgeInsets(top: 0, left: 16, bottom: 0, right: 16)   // zaokrąglony róg okna
+        let calosc = NSStackView(views: [pasek, ekran, dol])
         calosc.orientation = .vertical; calosc.alignment = .leading; calosc.spacing = 4
+        calosc.edgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 6, right: 0)
         ekran.widthAnchor.constraint(equalTo: calosc.widthAnchor).isActive = true
         ekran.setContentHuggingPriority(.defaultLow, for: .vertical)
         okno = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
@@ -35,7 +38,10 @@ final class Aplikacja: NSObject, NSApplicationDelegate {
         sesja.naZdarzenie = { [weak self] in self?.zdarzenie($0) }
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let s = self, s.trwa else { return }
-            s.stan.stringValue = "\(s.opis)  ·  \(s.ekran.wezKlatki()) kl./s"
+            let k = s.ekran.wezKlatki()
+            s.stan.stringValue = "\(s.opis)  ·  \(k) kl./s"
+            s.klatki += k; s.sekundy += 1
+            if s.sekundy == 60 { s.zapisz("ostatnia minuta: \(s.klatki) klatek"); (s.klatki, s.sekundy) = (0, 0) }
         }
         powiedz("Rdzeń " + String(cString: dom_wersja()) + (konf.isEmpty ? "  ·  brak pliku proba.json w \(katalog.path)" : ""))
     }
@@ -53,13 +59,23 @@ final class Aplikacja: NSObject, NSApplicationDelegate {
         return glowne
     }
 
-    func powiedz(_ s: String) { DispatchQueue.main.async { self.opis = s; self.stan.stringValue = s } }
+    func powiedz(_ s: String) { DispatchQueue.main.async { self.opis = s; self.stan.stringValue = s; self.zapisz(s) } }
+
+    /// Dziennik próby: komunikaty z okna i liczba klatek; bez haseł i bez wpisywanego tekstu.
+    func zapisz(_ s: String) {
+        let plik = katalog.appendingPathComponent("proba.log")
+        guard FileManager.default.fileExists(atPath: plik.path) || FileManager.default.createFile(atPath: plik.path, contents: nil),
+              let u = try? FileHandle(forWritingTo: plik) else { return }
+        defer { try? u.close() }
+        _ = try? u.seekToEnd()
+        try? u.write(contentsOf: Data("\(Date().ISO8601Format(.iso8601(timeZone: .current, includingFractionalSeconds: true))) \(s)\n".utf8))
+    }
 
     func zdarzenie(_ z: [String: Any]) {
         switch z["co"] as? String {
         case "komputer": powiedz("\(z["nazwa"] ?? "") (\(z["system"] ?? ""))")
         case "komunikat": powiedz("\(z["tytul"] ?? ""): \(z["tekst"] ?? "")")
-        case "gotowe": okno.makeFirstResponder(ekran)
+        case "gotowe": powiedz("Obraz \(z["szer"] ?? 0)×\(z["wys"] ?? 0) po " + String(format: "%.1f s", Date().timeIntervalSince(start))); okno.makeFirstResponder(ekran)
         default: break
         }
     }
@@ -79,6 +95,7 @@ final class Aplikacja: NSObject, NSApplicationDelegate {
                 }
                 guard dom_konfiguruj(json(k)) else { throw Blad("Brak adresu serwera albo klucza.") }
                 powiedz("Łączę…")
+                (start, klatki, sekundy) = (Date(), 0, 0)
                 let (s, j) = (sesja, json(dane))
                 let kod = await withCheckedContinuation { c in Thread.detachNewThread { c.resume(returning: s.polacz(j)) } }
                 powiedz(kod == 0 ? "Rozłączono." : "\(opis) (kod \(kod))")
