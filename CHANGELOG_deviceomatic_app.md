@@ -10,3 +10,4 @@
 - Mac: po wyjściu z obrazu lub z okna (także ⌘Tab) wszystkie wciśnięte klawisze są puszczane na zdalnym komputerze; stan klawiszy ⌘, ⌥, ⌃, ⇧ czytany z systemu zamiast zgadywany naprzemiennie.
 - Mac: próba z prawdziwym komputerem udana (obraz, polskie litery, Enter, Tab, Ctrl+C). Po starcie obrazu opis stanu pokazuje jego rozmiar; róg okna nie ucina już napisu.
 - Mac: czas do obrazu w opisie stanu; dziennik próby `proba.log` (komunikaty i liczba klatek na minutę, bez haseł i wpisywanego tekstu).
+- Windows: złe hasło kończy próbę połączenia i pokazuje okienko z powodem (wcześniej program czekał bez końca); tak samo, gdy komputer wymaga hasła albo kodu drugiego składnika.

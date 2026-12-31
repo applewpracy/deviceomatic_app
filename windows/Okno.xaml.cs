@@ -26,6 +26,7 @@ public sealed partial class Okno : Window
     bool czeka, trwa;
     WriteableBitmap? bitmapa;
     string opis = "";
+    string? blad;     // powód zakończenia, który pokazujemy zamiast „Rozłączono”
 
     public Okno()
     {
@@ -83,9 +84,10 @@ public sealed partial class Okno : Window
             }
             if (!Rdzen.dom_konfiguruj(k.ToJsonString())) { Powiedz("Brak adresu serwera albo klucza."); return; }
             var dane = JsonSerializer.Serialize(new { id = Id.Text.Replace(" ", ""), haslo = Haslo.Password, relay = true, schowek = (bool?)konf["schowek"] ?? true });
-            trwa = true; Polacz.Content = "Rozłącz"; Powiedz("Łączę…");
+            trwa = true; blad = null; Polacz.Content = "Rozłącz"; Powiedz("Łączę…");
             var kod = await Task.Factory.StartNew(() => Rdzen.dom_polacz(Sesja, dane, naZdarzenie, naKlatke), TaskCreationOptions.LongRunning);
-            Powiedz(kod == 0 ? "Rozłączono." : $"{opis} (kod {kod})");
+            Powiedz(blad ?? (kod == 0 ? "Rozłączono." : $"{opis} (kod {kod})"));
+            if (blad != null) await new ContentDialog { XamlRoot = Content.XamlRoot, Title = "Nie połączono", Content = blad, CloseButtonText = "OK" }.ShowAsync();
         }
         catch (Exception x) { Powiedz(x.Message); }
         finally { trwa = false; Polacz.Content = "Połącz"; }
@@ -96,6 +98,19 @@ public sealed partial class Okno : Window
     void Zdarzenie(ulong _, nint json)
     {
         var z = JsonNode.Parse(Marshal.PtrToStringUTF8(json)!)!;
+        // Przy złym haśle rdzeń nie kończy sesji, tylko czeka na nowe — kończymy ją sami i mówimy dlaczego.
+        var powod = (string?)z["co"] != "komunikat" ? null : (string?)z["rodzaj"] switch
+        {
+            "re-input-password" => "Złe hasło. Popraw je i połącz ponownie.",
+            "input-password" => "Ten komputer wymaga hasła.",
+            "input-2fa" => "Ten komputer wymaga kodu drugiego składnika, a program go jeszcze nie obsługuje.",
+            _ => null,
+        };
+        if (powod != null)
+        {
+            DispatcherQueue.TryEnqueue(() => { blad = powod; Powiedz(powod); Rdzen.dom_rozlacz(Sesja); });
+            return;
+        }
         var t = (string?)z["co"] switch
         {
             "komputer" => $"{z["nazwa"]} ({z["system"]})",
