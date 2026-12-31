@@ -6,7 +6,9 @@ final class Ekran: NSView {
     let nr: UInt64
     private var rozmiar = CGSize.zero
     private(set) var klatki = 0
-    private var wcisnieteModyfikatory: Set<UInt16> = []
+    private var wcisniete: Set<UInt16> = []   // klawisze wciśnięte na zdalnym komputerze
+    // Bity NSEvent.modifierFlags osobne dla lewego i prawego klawisza (IOKit: NX_DEVICE…KEYMASK) oraz fn.
+    private static let bity: [UInt16: UInt] = [59: 0x1, 56: 0x2, 60: 0x4, 55: 0x8, 54: 0x10, 58: 0x20, 61: 0x40, 62: 0x2000, 63: 0x800000]
 
     init(nr: UInt64) {
         self.nr = nr
@@ -58,7 +60,10 @@ final class Ekran: NSView {
         if dy != 0 { _ = dom_mysz(nr, 3, 0, dy > 0 ? 1 : -1, modyfikatory(e)) }
     }
 
-    private func klawisz(_ e: NSEvent, _ dol: Bool) { _ = dom_klawisz(nr, UInt32(e.keyCode), dol, e.modifierFlags.contains(.capsLock)) }
+    private func klawisz(_ e: NSEvent, _ dol: Bool) {
+        if dol { wcisniete.insert(e.keyCode) } else if wcisniete.remove(e.keyCode) == nil { return }
+        _ = dom_klawisz(nr, UInt32(e.keyCode), dol, e.modifierFlags.contains(.capsLock))
+    }
     override func keyDown(with e: NSEvent) { klawisz(e, true) }
     override func keyUp(with e: NSEvent) { klawisz(e, false) }
     override func performKeyEquivalent(with e: NSEvent) -> Bool {
@@ -69,13 +74,20 @@ final class Ekran: NSView {
     }
     override func flagsChanged(with e: NSEvent) {
         if e.keyCode == 57 { klawisz(e, true); klawisz(e, false); return }   // Caps Lock
-        let dol = wcisnieteModyfikatory.insert(e.keyCode).inserted
-        if !dol { wcisnieteModyfikatory.remove(e.keyCode) }
-        klawisz(e, dol)
+        guard let bit = Self.bity[e.keyCode] else { return }
+        let dol = e.modifierFlags.rawValue & bit != 0
+        if dol != wcisniete.contains(e.keyCode) { klawisz(e, dol) }
     }
-    override func resignFirstResponder() -> Bool {
-        wcisnieteModyfikatory.forEach { _ = dom_klawisz(nr, UInt32($0), false, false) }
-        wcisnieteModyfikatory = []
-        return true
+
+    /// Po wyjściu z obrazu albo z okna (np. ⌘Tab) macOS nie zgłasza już puszczenia klawiszy, więc puszczamy je sami.
+    private func puscKlawisze() {
+        wcisniete.forEach { _ = dom_klawisz(nr, UInt32($0), false, false) }
+        wcisniete = []
     }
+    override func resignFirstResponder() -> Bool { puscKlawisze(); return true }
+    override func viewWillMove(toWindow nowe: NSWindow?) {
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        if let nowe { NotificationCenter.default.addObserver(self, selector: #selector(oknoNieaktywne), name: NSWindow.didResignKeyNotification, object: nowe) }
+    }
+    @objc private func oknoNieaktywne(_: Notification) { puscKlawisze() }
 }

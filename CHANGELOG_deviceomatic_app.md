@@ -7,3 +7,4 @@
 - Mac: pierwsza udana budowa (Apple Silicon). Rdzeń i kodeki działają od macOS 14 (wcześniej wymagały systemu z komputera budującego); budowa przerywa się, gdy plik wymaga nowszego.
 - Mac: podpis przed nadaniem nazwy `.app`; menu z ⌘Q i wklejaniem w polach; ponowne „Połącz” po nieudanym starcie łącznika nie przerywa programu.
 - Wbudowany Tailscale działa tylko ze znacznikiem `tag:deviceomatic-app`; SOCKS przepuszcza wyłącznie adresy widoczne w Tailscale.
+- Mac: po wyjściu z obrazu lub z okna (także ⌘Tab) wszystkie wciśnięte klawisze są puszczane na zdalnym komputerze; stan klawiszy ⌘, ⌥, ⌃, ⇧ czytany z systemu zamiast zgadywany naprzemiennie.
